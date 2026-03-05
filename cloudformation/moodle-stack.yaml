@@ -1,0 +1,286 @@
+---
+AWSTemplateFormatVersion: 2010-09-09
+Description: >
+  Moodle Stack - VPC, EC2 Ubuntu t2.micro + RDS MySQL 8.4 db.t4g.micro.
+  Tras el despliegue solo es necesario configurar Moodle desde el navegador.
+
+
+# PARAMETROS
+
+Parameters:
+
+  KeyPairName:
+    Type: String
+    Default: MoodleKeyPair
+    Description: Nombre del Key Pair para acceso SSH a la instancia EC2
+
+  DBAdminPassword:
+    Type: String
+    NoEcho: true
+    Description: Contrasena del usuario master de RDS (adminmoodle)
+
+  DBMoodlePassword:
+    Type: String
+    NoEcho: true
+    Description: Contrasena del usuario Moodle para conectarse a la BD
+
+
+# RECURSOS
+
+Resources:
+
+
+  MoodleVPC:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.0.0.0/16
+      EnableDnsHostnames: true
+      EnableDnsSupport: true
+      Tags:
+        - Key: Name
+          Value: MoodleVPC
+
+
+  SubnetPublica:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref MoodleVPC
+      AvailabilityZone: us-west-2a
+      CidrBlock: 10.0.1.0/24
+      MapPublicIpOnLaunch: true
+      Tags:
+        - Key: Name
+          Value: MoodleSubnet1-Public
+
+  SubnetPrivada:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref MoodleVPC
+      AvailabilityZone: us-west-2b
+      CidrBlock: 10.0.2.0/24
+      MapPublicIpOnLaunch: false
+      Tags:
+        - Key: Name
+          Value: MoodleSubnet2-Private
+
+
+  MoodleGateway:
+    Type: AWS::EC2::InternetGateway
+    Properties:
+      Tags:
+        - Key: Name
+          Value: MoodleGateway
+
+  MoodleGatewayAttachment:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref MoodleVPC
+      InternetGatewayId: !Ref MoodleGateway
+
+
+  TablaRutasPublica:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref MoodleVPC
+      Tags:
+        - Key: Name
+          Value: MoodlePublicRT
+
+  RutaInternet:
+    Type: AWS::EC2::Route
+    DependsOn: MoodleGatewayAttachment
+    Properties:
+      RouteTableId: !Ref TablaRutasPublica
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref MoodleGateway
+
+  AsociacionSubnetPublica:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref SubnetPublica
+      RouteTableId: !Ref TablaRutasPublica
+
+
+  SGMoodleEC2:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Acceso SSH, HTTP y HTTPS a la instancia Moodle
+      VpcId: !Ref MoodleVPC
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 22
+          ToPort: 22
+          CidrIp: 0.0.0.0/0
+          Description: SSH
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 0.0.0.0/0
+          Description: HTTP
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 0.0.0.0/0
+          Description: HTTPS
+      Tags:
+        - Key: Name
+          Value: MoodleInstanceSG
+
+
+  SGMoodleRDS:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Acceso MySQL solo desde la instancia EC2
+      VpcId: !Ref MoodleVPC
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 3306
+          ToPort: 3306
+          SourceSecurityGroupId: !Ref SGMoodleEC2
+          Description: MySQL desde EC2
+      Tags:
+        - Key: Name
+          Value: BDMoodleSG
+
+
+  MoodleKeyPair:
+    Type: AWS::EC2::KeyPair
+    Properties:
+      KeyName: MoodleKeyPair
+      KeyFormat: pem
+      KeyType: rsa
+      Tags:
+        - Key: Name
+          Value: MoodleKeyPair
+
+
+  MoodleDBSubnetGroup:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties:
+      DBSubnetGroupDescription: Subnets para RDS Moodle
+      SubnetIds:
+        - !Ref SubnetPublica
+        - !Ref SubnetPrivada
+      Tags:
+        - Key: Name
+          Value: MoodleDBSubnetGroup
+
+
+  MoodleRDS:
+    Type: AWS::RDS::DBInstance
+    DeletionPolicy: Delete
+    Properties:
+      DBInstanceIdentifier: mysql-moodle
+      DBInstanceClass: db.t4g.micro
+      Engine: mysql
+      EngineVersion: 8.4.3
+      MasterUsername: adminmoodle
+      MasterUserPassword: !Ref DBAdminPassword
+      DBName: dbmoodle
+      AllocatedStorage: 20
+      StorageType: gp2
+      DBSubnetGroupName: !Ref MoodleDBSubnetGroup
+      VPCSecurityGroups:
+        - !Ref SGMoodleRDS
+      PubliclyAccessible: false
+      MultiAZ: false
+      BackupRetentionPeriod: 0
+      Tags:
+        - Key: Name
+          Value: MoodleRDS
+
+
+  MoodleInstance:
+    Type: AWS::EC2::Instance
+    DependsOn: MoodleRDS
+    Properties:
+      InstanceType: t2.micro
+      SubnetId: !Ref SubnetPublica
+      SecurityGroupIds:
+        - !Ref SGMoodleEC2
+      ImageId: ami-0786adace1541ca80   # Ubuntu 22.04 LTS us-west-2
+      KeyName: !Ref MoodleKeyPair
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          set -e
+          LOG=/var/log/userdata.log
+          touch $LOG && chmod 644 $LOG
+          exec > $LOG 2>&1
+
+          echo "=== Inicio UserData $(date) ==="
+          export DEBIAN_FRONTEND=noninteractive
+
+        
+          apt update && apt upgrade -y
+          apt install -y wget curl unzip gnupg2 \
+            software-properties-common ca-certificates \
+            lsb-release apt-transport-https mysql-client
+
+        
+          add-apt-repository ppa:ondrej/php -y
+          apt update
+          apt install -y \
+            php8.4 php8.4-cli php8.4-common \
+            php8.4-mysql php8.4-xml php8.4-mbstring \
+            php8.4-curl php8.4-zip php8.4-gd \
+            php8.4-intl php8.4-soap
+
+        
+          apt install -y apache2
+          systemctl enable apache2
+          a2enmod rewrite ssl headers
+
+        
+          mkdir -p /var/www/html/moodle
+          wget -q https://download.moodle.org/download.php/direct/stable500/moodle-5.0.6.tgz \
+            -O /tmp/moodle.tgz
+          tar -xzf /tmp/moodle.tgz -C /tmp/
+          mv /tmp/moodle/* /var/www/html/moodle/
+
+          mkdir -p /var/moodledata
+          chown -R www-data:www-data /var/www/html/moodle /var/moodledata /var/www
+          chmod -R 755 /var/www/html/moodle
+          chmod -R 777 /var/moodledata
+
+        
+          sed -i "s/^max_input_vars =.*/max_input_vars = 5000/" /etc/php/8.4/apache2/php.ini
+          sed -i "/^;max_input_vars/c\max_input_vars = 5000" /etc/php/8.4/apache2/php.ini
+
+          systemctl restart apache2
+
+        
+          mysql -h "${MoodleRDS.Endpoint.Address}" -P "${MoodleRDS.Endpoint.Port}" \
+            -u adminmoodle -p${DBAdminPassword} \
+            -e "GRANT ALL PRIVILEGES ON dbmoodle.* TO 'adminmoodle'@'%'; FLUSH PRIVILEGES;" 
+
+          echo "=== UserData completado $(date) ==="
+
+      Tags:
+        - Key: Name
+          Value: MoodleInstance
+
+
+# OUTPUTS
+
+Outputs:
+
+  URLMoodle:
+    Description: URL para acceder al instalador de Moodle desde el navegador
+    Value: !Sub "http://${MoodleInstance.PublicIp}/moodle"
+
+  IPPublicaEC2:
+    Description: IP publica de la instancia EC2
+    Value: !GetAtt MoodleInstance.PublicIp
+
+  EndpointRDS:
+    Description: Endpoint RDS para configurar en el instalador de Moodle
+    Value: !GetAtt MoodleRDS.Endpoint.Address
+
+  PuertoRDS:
+    Description: Puerto RDS
+    Value: !GetAtt MoodleRDS.Endpoint.Port
+
+  SSMClavePrivada:
+    Description: Ruta SSM donde AWS guarda la clave privada PEM del Key Pair
+    Value: !Sub "/ec2/keypair/${MoodleKeyPair}"
