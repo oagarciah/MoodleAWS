@@ -1,10 +1,10 @@
-# 🎓 Despliegue de Moodle en AWS con CloudFormation
+# 🎓 Moodle Deployment on AWS with CloudFormation
 
-Laboratorio práctico para desplegar una plataforma Moodle completa en AWS utilizando **Infrastructure as Code** con CloudFormation. Todo el proceso está automatizado: solo necesitas ejecutar el template y configurar Moodle desde el navegador.
+Hands-on lab to deploy a complete Moodle platform on AWS using **Infrastructure as Code** with CloudFormation. The entire process is automated — just run the template and configure Moodle from your browser.
 
 ---
 
-## 📐 Arquitectura
+## 📐 Architecture
 
 ```
 Internet
@@ -17,7 +17,7 @@ Internet Gateway (MoodleGateway)
 │              VPC  10.0.0.0/16           │
 │                                         │
 │  ┌──────────────────────────────────┐   │
-│  │  Subred Pública  10.0.1.0/24     │   │
+│  │  Public Subnet   10.0.1.0/24     │   │
 │  │  (us-west-2a)                    │   │
 │  │                                  │   │
 │  │  ┌────────────────────────────┐  │   │
@@ -30,54 +30,54 @@ Internet Gateway (MoodleGateway)
 │  └──────────────────────────────────┘   │
 │                                         │
 │  ┌──────────────────────────────────┐   │
-│  │  Subred Privada  10.0.2.0/24     │   │
+│  │  Private Subnet  10.0.2.0/24     │   │
 │  │  (us-west-2b)                    │   │
 │  │                                  │   │
 │  │  ┌────────────────────────────┐  │   │
 │  │  │  RDS MySQL 8.4             │  │   │
 │  │  │  db.t4g.micro - 20 GiB     │  │   │
-│  │  │  SG: 3306 solo desde EC2   │  │   │
+│  │  │  SG: 3306 from EC2 only    │  │   │
 │  │  └────────────────────────────┘  │   │
 │  └──────────────────────────────────┘   │
 └─────────────────────────────────────────┘
 ```
 
-### Componentes desplegados
+### Deployed Components
 
-| Recurso | Tipo | Descripción |
+| Resource | Type | Description |
 |---|---|---|
-| VPC | `AWS::EC2::VPC` | Red privada virtual `10.0.0.0/16` |
-| Subred Pública | `AWS::EC2::Subnet` | `10.0.1.0/24` — EC2 con acceso a Internet |
-| Subred Privada | `AWS::EC2::Subnet` | `10.0.2.0/24` — RDS sin acceso público |
-| Internet Gateway | `AWS::EC2::InternetGateway` | Punto de salida a Internet |
-| Tabla de Rutas | `AWS::EC2::RouteTable` | Enruta tráfico de la subred pública al IGW |
-| SG EC2 | `AWS::EC2::SecurityGroup` | Abre puertos 22, 80, 443 |
-| SG RDS | `AWS::EC2::SecurityGroup` | Abre puerto 3306 solo desde el SG de EC2 |
-| Key Pair | `AWS::EC2::KeyPair` | Clave RSA PEM para acceso SSH |
+| VPC | `AWS::EC2::VPC` | Virtual private network `10.0.0.0/16` |
+| Public Subnet | `AWS::EC2::Subnet` | `10.0.1.0/24` — EC2 with internet access |
+| Private Subnet | `AWS::EC2::Subnet` | `10.0.2.0/24` — RDS without public access |
+| Internet Gateway | `AWS::EC2::InternetGateway` | Internet egress point |
+| Route Table | `AWS::EC2::RouteTable` | Routes public subnet traffic to the IGW |
+| EC2 SG | `AWS::EC2::SecurityGroup` | Opens ports 22, 80, 443 |
+| RDS SG | `AWS::EC2::SecurityGroup` | Opens port 3306 from EC2 SG only |
+| Key Pair | `AWS::EC2::KeyPair` | RSA PEM key for SSH access |
 | EC2 | `AWS::EC2::Instance` | Ubuntu 22.04, t2.micro |
 | RDS | `AWS::RDS::DBInstance` | MySQL 8.4, db.t4g.micro |
 
 ---
 
-## 🚀 Despliegue rápido
+## 🚀 Quick Deployment
 
-### Requisitos previos
+### Prerequisites
 
-- Cuenta de AWS activa
-- Permisos para crear EC2, RDS, VPC, IAM (Key Pair)
-- AWS CLI instalado (opcional, también se puede usar la consola)
+- Active AWS account
+- Permissions to create EC2, RDS, VPC, IAM (Key Pair)
+- AWS CLI installed (optional — the console can also be used)
 
-### Opción A — Consola de AWS
+### Option A — AWS Console
 
-1. Ve a **CloudFormation → Create stack → Upload a template file**
-2. Sube el archivo `cloudformation/moodle-stack.yaml`
-3. Introduce los parámetros:
-   - `KeyPairName`: nombre para la clave SSH (ej. `MoodleKeyPair`)
-   - `DBAdminPassword`: contraseña del usuario master de RDS
-   - `DBMoodlePassword`: contraseña que usará Moodle para conectarse
-4. Haz clic en **Create stack** y espera ~10 minutos
+1. Go to **CloudFormation → Create stack → Upload a template file**
+2. Upload the `cloudformation/moodle-stack.yaml` file
+3. Enter the parameters:
+   - `KeyPairName`: name for the SSH key (e.g. `MoodleKeyPair`)
+   - `DBAdminPassword`: password for the RDS master user
+   - `DBMoodlePassword`: password Moodle will use to connect
+4. Click **Create stack** and wait ~10 minutes
 
-### Opción B — AWS CLI
+### Option B — AWS CLI
 
 ```bash
 aws cloudformation create-stack \
@@ -85,70 +85,70 @@ aws cloudformation create-stack \
   --template-body file://cloudformation/moodle-stack.yaml \
   --parameters \
     ParameterKey=KeyPairName,ParameterValue=MoodleKeyPair \
-    ParameterKey=DBAdminPassword,ParameterValue=TuPasswordSegura \
-    ParameterKey=DBMoodlePassword,ParameterValue=TuPasswordMoodle \
+    ParameterKey=DBAdminPassword,ParameterValue=YourSecurePassword \
+    ParameterKey=DBMoodlePassword,ParameterValue=YourMoodlePassword \
   --region us-west-2
 ```
 
-### Outputs del stack
+### Stack Outputs
 
-Una vez completado el despliegue, CloudFormation muestra estos valores en la pestaña **Outputs**:
+Once the deployment is complete, CloudFormation displays these values in the **Outputs** tab:
 
-| Output | Descripción |
+| Output | Description |
 |---|---|
-| `URLMoodle` | URL directa para abrir el instalador de Moodle |
-| `IPPublicaEC2` | IP pública de la instancia EC2 |
-| `EndpointRDS` | Endpoint del servidor de base de datos |
-| `PuertoRDS` | Puerto MySQL (3306) |
-| `SSMClavePrivada` | Ruta en AWS SSM donde se guarda la clave PEM |
+| `URLMoodle` | Direct URL to open the Moodle installer |
+| `IPPublicaEC2` | Public IP of the EC2 instance |
+| `EndpointRDS` | Database server endpoint |
+| `PuertoRDS` | MySQL port (3306) |
+| `SSMClavePrivada` | Path in AWS SSM where the PEM key is stored |
 
 ---
 
-## 🌐 Configuración desde el navegador
+## 🌐 Browser Configuration
 
-Tras el despliegue, abre la URL del Output `URLMoodle` y sigue estos pasos:
+After deployment, open the URL from the `URLMoodle` output and follow these steps:
 
-1. **Idioma** → Selecciona Español
-2. **Rutas** → Confirma sin cambiar nada (ya están configuradas)
-3. **Driver de BD** → Selecciona `mysqli`
-4. **Conexión a BD** → Rellena con:
-   - Servidor: valor del Output `EndpointRDS`
-   - Base de datos: `dbmoodle`
-   - Usuario: `adminmoodle`
-   - Contraseña: valor de `DBAdminPassword`
-   - Puerto: `3306`
-5. **Licencia** → Acepta y continúa
-6. **Administrador** → Crea tu usuario admin de Moodle
-7. **Nombre del sitio** → Configura el nombre de tu plataforma
+1. **Language** → Select English
+2. **Paths** → Confirm without changes (already configured)
+3. **Database driver** → Select `mysqli`
+4. **Database connection** → Fill in with:
+   - Server: value from the `EndpointRDS` output
+   - Database: `dbmoodle`
+   - User: `adminmoodle`
+   - Password: value of `DBAdminPassword`
+   - Port: `3306`
+5. **License** → Accept and continue
+6. **Administrator** → Create your Moodle admin user
+7. **Site name** → Set your platform name
 
 ---
 
-## 📁 Estructura del repositorio
+## 📁 Repository Structure
 
 ```
 moodle-aws-lab/
-├── README.md                        # Este archivo
+├── README.md                        # This file
 ├── cloudformation/
-│   └── moodle-stack.yaml            # Template CloudFormation completo
+│   └── moodle-stack.yaml            # Full CloudFormation template
 └── docs/
-    ├── 01-guia-despliegue.md        # Guía paso a paso detallada
-    └── 02-errores-y-fixes.md        # Errores encontrados y cómo se resolvieron
+    ├── 01-deployment-guide.md       # Detailed step-by-step guide
+    └── 02-errors-and-fixes.md       # Issues encountered and how they were resolved
 ```
 
 ---
 
-## ⚠️ Consideraciones de seguridad
+## ⚠️ Security Considerations
 
-- El puerto SSH (22) está abierto a `0.0.0.0/0`. En producción, restringe la IP de origen.
-- Las contraseñas tienen valores por defecto en el template — **cámbialas antes de desplegar**.
-- RDS no es públicamente accesible (`PubliclyAccessible: false`).
-- Para entornos de producción, considera activar `MultiAZ: true` en RDS y usar HTTPS con un certificado SSL.
+- SSH port (22) is open to `0.0.0.0/0`. In production, restrict the source IP.
+- Passwords have default values in the template — **change them before deploying**.
+- RDS is not publicly accessible (`PubliclyAccessible: false`).
+- For production environments, consider enabling `MultiAZ: true` on RDS and using HTTPS with an SSL certificate.
 
 ---
 
-## 🛠️ Versiones utilizadas
+## 🛠️ Versions Used
 
-| Componente | Versión |
+| Component | Version |
 |---|---|
 | Moodle | 5.0.6 |
 | PHP | 8.4 |
